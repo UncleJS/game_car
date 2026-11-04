@@ -66,28 +66,35 @@ function easeInOut(a, b, percent) {
   return a + (b - a) * (-Math.cos(percent * Math.PI) / 2 + 0.5);
 }
 
-let cachedTrack = null;
+const trackCache = new Map();
 
-/** Force rebuild after track definition changes. */
 export function invalidateTrackCache() {
-  cachedTrack = null;
+  trackCache.clear();
 }
 
-/**
- * Build a closed-loop track as an array of segments (cached).
- * Elevation is closed so lap wrap is a continuous road (no height jump).
- */
-export function buildTrack() {
-  if (cachedTrack) {
-    for (const seg of cachedTrack.segments) {
-      seg.cars = [];
-    }
-    return {
-      segments: cachedTrack.segments,
-      trackLength: cachedTrack.trackLength,
-    };
-  }
+function cloneSegmentTemplate(src, index) {
+  return {
+    index,
+    p1: {
+      world: { x: 0, y: src.p1.world.y, z: index * ROAD.segmentLength },
+      camera: {},
+      screen: {},
+    },
+    p2: {
+      world: { x: 0, y: src.p2.world.y, z: (index + 1) * ROAD.segmentLength },
+      camera: {},
+      screen: {},
+    },
+    curve: src.curve,
+    sprites: src.sprites.map((s) => ({ ...s })),
+    cars: [],
+    color: { ...src.color },
+    checkpoint: false,
+  };
+}
 
+/** Build the unit (1×) closed circuit. */
+function buildUnitSegments() {
   const segments = [];
 
   const lastY = () => (segments.length ? segments[segments.length - 1].p2.world.y : 0);
@@ -133,7 +140,6 @@ export function buildTrack() {
   const addCurve = (num, curve, y = 0) => addRoad(num, num, num, curve, y);
   const addHill = (num, height) => addRoad(num, num, num, 0, height);
 
-  // Flat start / finish corridor so the lap boundary feels continuous
   addStraight(30);
 
   addHill(18, 6);
@@ -147,16 +153,13 @@ export function buildTrack() {
   addHill(20, -5);
   addCurve(28, 5, 3);
 
-  // Return elevation to 0 so the lap wrap matches the start height (no cliff / new road)
   const elev = lastY();
   if (Math.abs(elev) > 0.5) {
     addHill(28, -elev / ROAD.segmentLength);
   }
 
-  // Long flat corridor through the start/finish — same surface both sides of the wrap
   addStraight(32);
 
-  // Blend any leftover elevation smoothly to 0 over the final approach
   const leftover = lastY();
   const blend = Math.min(48, segments.length - 1);
   if (Math.abs(leftover) > 0.01) {
@@ -168,7 +171,6 @@ export function buildTrack() {
     }
   }
 
-  // Exact loop close: finish height == start height, continuous chain
   segments[0].p1.world.y = 0;
   segments[segments.length - 1].p2.world.y = 0;
   for (let i = 1; i < segments.length; i++) {
@@ -176,46 +178,13 @@ export function buildTrack() {
   }
   segments[segments.length - 1].p2.world.y = 0;
 
-  // Keep a flat, zero-curve corridor across the wrap
   const flat = Math.min(20, Math.floor(segments.length / 5));
   for (let i = 0; i < flat; i++) {
     segments[i].curve = 0;
     segments[segments.length - 1 - i].curve = 0;
   }
 
-  const trackLength = segments.length * ROAD.segmentLength;
-
-  // Start/finish: striped rumble on the same road color (not a full white “new road”)
-  const stripe = (seg, alt) => {
-    seg.color = {
-      road: rumbleIsDark(seg.index) ? COLORS.dark.road : COLORS.light.road,
-      grass: seg.color.grass,
-      rumble: alt ? '#ffffff' : '#c42828',
-      lane: '#ffffff',
-    };
-  };
-  for (let i = 0; i < ROAD.rumbleLength * 2; i++) {
-    stripe(segments[i], i % 2 === 0);
-    stripe(segments[segments.length - 1 - i], i % 2 === 0);
-  }
-
-  // Start/finish gantry just past the grid (also seen when approaching via lap wrap)
-  segments[8].sprites.push({ source: 'bridge', offset: 0 });
-
-  const quarter = Math.floor(segments.length / 4);
-  for (let i = 1; i <= 3; i++) {
-    const idx = (quarter * i) % segments.length;
-    segments[idx].checkpoint = true;
-    segments[idx].color = {
-      road: '#4a90d9',
-      grass: segments[idx].color.grass,
-      rumble: '#f0c040',
-      lane: '#ffffff',
-    };
-  }
-
   for (let i = 10; i < segments.length; i += 6) {
-    // Keep roadside clear near the seamless finish corridor
     if (i < 20 || i > segments.length - 20) continue;
     const side = i % 12 === 0 ? -1 : 1;
     segments[i].sprites.push({
@@ -231,8 +200,95 @@ export function buildTrack() {
     });
   }
 
-  cachedTrack = { segments, trackLength };
-  return { segments, trackLength };
+  return segments;
+}
+
+function decorateStartFinish(segments) {
+  const stripe = (seg, alt) => {
+    seg.color = {
+      road: rumbleIsDark(seg.index) ? COLORS.dark.road : COLORS.light.road,
+      grass: seg.color.grass,
+      rumble: alt ? '#ffffff' : '#c42828',
+      lane: '#ffffff',
+    };
+  };
+  for (let i = 0; i < ROAD.rumbleLength * 2; i++) {
+    stripe(segments[i], i % 2 === 0);
+    stripe(segments[segments.length - 1 - i], i % 2 === 0);
+  }
+
+  const bridgeIdx = Math.min(8, segments.length - 1);
+  if (!segments[bridgeIdx].sprites.some((s) => s.source === 'bridge')) {
+    segments[bridgeIdx].sprites.push({ source: 'bridge', offset: 0 });
+  }
+
+  const quarter = Math.floor(segments.length / 4);
+  for (let i = 1; i <= 3; i++) {
+    const idx = (quarter * i) % segments.length;
+    segments[idx].checkpoint = true;
+    segments[idx].color = {
+      road: '#4a90d9',
+      grass: segments[idx].color.grass,
+      rumble: '#f0c040',
+      lane: '#ffffff',
+    };
+  }
+}
+
+/**
+ * @param {number} [lengthMul=1] Track length relative to the unit circuit (1–10).
+ */
+export function buildTrack(lengthMul = 1) {
+  const mul = Math.max(1, Math.min(10, Math.round(Number(lengthMul) || 1)));
+
+  const cached = trackCache.get(mul);
+  if (cached) {
+    for (const seg of cached.segments) seg.cars = [];
+    return {
+      segments: cached.segments,
+      trackLength: cached.trackLength,
+      lengthMul: mul,
+    };
+  }
+
+  const unit = buildUnitSegments();
+  let segments;
+
+  if (mul === 1) {
+    segments = unit;
+  } else {
+    segments = [];
+    for (let copy = 0; copy < mul; copy++) {
+      for (const src of unit) {
+        const tmpl = {
+          ...src,
+          sprites:
+            copy === 0 ? src.sprites : src.sprites.filter((s) => s.source !== 'bridge'),
+        };
+        segments.push(cloneSegmentTemplate(tmpl, segments.length));
+      }
+    }
+    for (let i = 1; i < segments.length; i++) {
+      segments[i].p1.world.y = segments[i - 1].p2.world.y;
+    }
+    segments[0].p1.world.y = 0;
+    segments[segments.length - 1].p2.world.y = 0;
+  }
+
+  for (let i = 0; i < segments.length; i++) {
+    segments[i].index = i;
+    segments[i].checkpoint = false;
+    segments[i].cars = [];
+    segments[i].p1.world.z = i * ROAD.segmentLength;
+    segments[i].p2.world.z = (i + 1) * ROAD.segmentLength;
+  }
+
+  decorateStartFinish(segments);
+
+  const trackLength = segments.length * ROAD.segmentLength;
+  const entry = { segments, trackLength, lengthMul: mul };
+  trackCache.set(mul, entry);
+  return entry;
 }
 
 export function findSegment(segments, z) {

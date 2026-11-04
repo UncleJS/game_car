@@ -37,25 +37,30 @@ function progressKey(z, trackLength, lapsCompleted) {
   return lapsCompleted * trackLength + z;
 }
 
-export function createRace() {
-  // Ensure latest track geometry (closed elevation loop) is used
+/**
+ * @param {{ laps?: number, lengthMul?: number }} [opts]
+ */
+export function createRace(opts = {}) {
+  const lapsTotal = Math.max(1, Math.min(10, Math.round(Number(opts.laps) || ROAD.totalLaps)));
+  const lengthMul = Math.max(1, Math.min(10, Math.round(Number(opts.lengthMul) || 1)));
   invalidateTrackCache();
-  const { segments, trackLength } = buildTrack();
+  const { segments, trackLength } = buildTrack(lengthMul);
   const cars = createOpponents(trackLength);
   // Park AI on the grid (do not move until GO)
   placeOpponents(cars, segments);
   return {
     segments,
     trackLength,
+    lengthMul,
     player: createPlayer(),
     cars,
     phase: 'countdown',
     countdown: 3,
     countdownAcc: 0,
     goFlash: 0,
-    pauseCooldown: 0,
+    pauseLatch: 0,
     lap: 1,
-    lapsTotal: ROAD.totalLaps,
+    lapsTotal,
     lapStartMs: 0,
     raceStartMs: 0,
     currentLapMs: 0,

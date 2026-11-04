@@ -3,6 +3,7 @@ import { createRace, stepRace, drawRace, hudSnapshot, formatTime } from './race.
 import { fetchScores, submitScore } from './api.js';
 
 const THEME_KEY = 'apex-drift-theme';
+const SETTINGS_KEY = 'apex-drift-settings';
 
 const screens = {
   title: document.getElementById('screen-title'),
@@ -20,6 +21,8 @@ const els = {
   btnRaceAgain: document.getElementById('btn-race-again'),
   btnFinishMenu: document.getElementById('btn-finish-menu'),
   canvas: document.getElementById('game-canvas'),
+  lapsPicker: document.getElementById('laps-picker'),
+  lengthPicker: document.getElementById('length-picker'),
   countdown: document.getElementById('countdown'),
   pauseOverlay: document.getElementById('pause-overlay'),
   hudSpeed: document.getElementById('hud-speed'),
@@ -43,6 +46,76 @@ let raf = 0;
 let lastTs = 0;
 let scoreSaved = false;
 let starting = false;
+
+const settings = loadSettings();
+
+function clampInt(v, min, max, fallback) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function loadSettings() {
+  const defaults = { laps: 3, lengthMul: 1 };
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      laps: clampInt(parsed.laps, 1, 10, defaults.laps),
+      lengthMul: clampInt(parsed.lengthMul, 1, 10, defaults.lengthMul),
+    };
+  } catch (_) {
+    return defaults;
+  }
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+function buildPicker(container, values, labels, current, onPick) {
+  container.innerHTML = '';
+  values.forEach((value, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip' + (value === current ? ' is-active' : '');
+    btn.textContent = labels[i];
+    btn.dataset.value = String(value);
+    btn.addEventListener('click', () => onPick(value));
+    container.appendChild(btn);
+  });
+}
+
+function refreshPickers() {
+  const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  buildPicker(
+    els.lapsPicker,
+    nums,
+    nums.map(String),
+    settings.laps,
+    (v) => {
+      settings.laps = v;
+      saveSettings();
+      refreshPickers();
+    }
+  );
+  buildPicker(
+    els.lengthPicker,
+    nums,
+    nums.map((n) => `${n}×`),
+    settings.lengthMul,
+    (v) => {
+      settings.lengthMul = v;
+      saveSettings();
+      refreshPickers();
+    }
+  );
+}
 
 function setThemeLabel() {
   const theme = document.documentElement.getAttribute('data-theme') || 'dark';
@@ -106,7 +179,10 @@ function startRace() {
   starting = true;
   try {
     stopLoop();
-    race = createRace();
+    race = createRace({
+      laps: settings.laps,
+      lengthMul: settings.lengthMul,
+    });
     scoreSaved = false;
     els.finishStatus.textContent = '';
     els.finishStatus.className = 'status-msg';
@@ -150,7 +226,6 @@ function frame(ts) {
     const input = sampleInput();
     endInputFrame();
     const status = stepRace(race, dt, input, performance.now());
-    // Skip heavy redraw while paused — keep last frame + overlay
     if (status.paused) {
       updateHud();
       return;
@@ -233,7 +308,6 @@ async function onSubmitScore() {
   }
 }
 
-// Keep keyboard focus on the page after clicking Start (hidden buttons steal focus)
 els.canvas.setAttribute('tabindex', '0');
 els.canvas.addEventListener('click', () => els.canvas.focus());
 
@@ -259,9 +333,9 @@ els.playerName.addEventListener('keydown', (e) => {
 });
 
 setThemeLabel();
+refreshPickers();
 showScreen('title');
 
-// Low-frequency menu confirm (avoid competing with race loop)
 setInterval(() => {
   if (activeScreen !== 'title' || raf || starting) return;
   const input = sampleInput();
