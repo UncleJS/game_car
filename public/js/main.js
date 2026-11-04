@@ -1,0 +1,270 @@
+import { sampleInput, endInputFrame } from './input.js';
+import { createRace, stepRace, drawRace, hudSnapshot, formatTime } from './race.js';
+import { fetchScores, submitScore } from './api.js';
+
+const THEME_KEY = 'apex-drift-theme';
+
+const screens = {
+  title: document.getElementById('screen-title'),
+  race: document.getElementById('screen-race'),
+  finish: document.getElementById('screen-finish'),
+  scores: document.getElementById('screen-scores'),
+};
+
+const els = {
+  themeToggle: document.getElementById('theme-toggle'),
+  btnStart: document.getElementById('btn-start'),
+  btnScores: document.getElementById('btn-scores'),
+  btnScoresBack: document.getElementById('btn-scores-back'),
+  btnSubmit: document.getElementById('btn-submit'),
+  btnRaceAgain: document.getElementById('btn-race-again'),
+  btnFinishMenu: document.getElementById('btn-finish-menu'),
+  canvas: document.getElementById('game-canvas'),
+  countdown: document.getElementById('countdown'),
+  pauseOverlay: document.getElementById('pause-overlay'),
+  hudSpeed: document.getElementById('hud-speed'),
+  hudLap: document.getElementById('hud-lap'),
+  hudPos: document.getElementById('hud-pos'),
+  hudLapTime: document.getElementById('hud-lap-time'),
+  hudBest: document.getElementById('hud-best'),
+  finishSummary: document.getElementById('finish-summary'),
+  finishStatus: document.getElementById('finish-status'),
+  playerName: document.getElementById('player-name'),
+  listRaces: document.getElementById('list-races'),
+  listLaps: document.getElementById('list-laps'),
+  scoresStatus: document.getElementById('scores-status'),
+};
+
+const ctx = els.canvas.getContext('2d', { alpha: false });
+
+let activeScreen = 'title';
+let race = null;
+let raf = 0;
+let lastTs = 0;
+let scoreSaved = false;
+let starting = false;
+
+function setThemeLabel() {
+  const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+  els.themeToggle.textContent = theme === 'dark' ? 'Light' : 'Dark';
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch (_) {
+    /* ignore */
+  }
+  setThemeLabel();
+}
+
+function showScreen(name) {
+  activeScreen = name;
+  for (const [key, el] of Object.entries(screens)) {
+    const on = key === name;
+    el.hidden = !on;
+    el.classList.toggle('screen-active', on);
+  }
+}
+
+function updateHud() {
+  if (!race) return;
+  const snap = hudSnapshot(race);
+  els.hudSpeed.textContent = String(snap.speed);
+  els.hudLap.textContent = snap.lap;
+  els.hudPos.textContent = snap.position;
+  els.hudLapTime.textContent = snap.lapTime;
+  els.hudBest.textContent = snap.best;
+
+  const showCountdown = snap.phase === 'countdown';
+  const showGo = snap.phase === 'racing' && snap.goFlash > 0;
+  if (showCountdown) {
+    els.countdown.hidden = false;
+    els.countdown.textContent = String(snap.countdown);
+  } else if (showGo) {
+    els.countdown.hidden = false;
+    els.countdown.textContent = 'GO';
+  } else {
+    els.countdown.hidden = true;
+    els.countdown.textContent = '';
+  }
+
+  els.pauseOverlay.hidden = snap.phase !== 'paused';
+}
+
+function stopLoop() {
+  if (raf) cancelAnimationFrame(raf);
+  raf = 0;
+  lastTs = 0;
+}
+
+function startRace() {
+  if (starting || activeScreen === 'race') return;
+  starting = true;
+  try {
+    stopLoop();
+    race = createRace();
+    scoreSaved = false;
+    els.finishStatus.textContent = '';
+    els.finishStatus.className = 'status-msg';
+    els.btnSubmit.disabled = false;
+    els.playerName.value = els.playerName.value || 'RACER';
+    showScreen('race');
+    lastTs = 0;
+    raf = requestAnimationFrame(frame);
+  } finally {
+    starting = false;
+  }
+}
+
+function openFinish() {
+  stopLoop();
+  const best = race.bestLapMs ?? race.currentLapMs;
+  if (race.bestLapMs == null) race.bestLapMs = best;
+  els.finishSummary.textContent = `Total ${formatTime(race.totalMs)} · Best lap ${formatTime(race.bestLapMs)} · Finished ${hudSnapshot(race).position}`;
+  showScreen('finish');
+  try {
+    els.playerName.focus();
+    els.playerName.select();
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+function frame(ts) {
+  if (!race) {
+    raf = 0;
+    return;
+  }
+  raf = requestAnimationFrame(frame);
+
+  if (!lastTs) lastTs = ts;
+  let dt = (ts - lastTs) / 1000;
+  lastTs = ts;
+  dt = Math.min(0.05, dt);
+
+  try {
+    const input = sampleInput();
+    endInputFrame();
+    const status = stepRace(race, dt, input, performance.now());
+    // Skip heavy redraw while paused — keep last frame + overlay
+    if (status.paused) {
+      updateHud();
+      return;
+    }
+    drawRace(ctx, race, input.steer);
+    updateHud();
+
+    if (status.done) {
+      openFinish();
+    }
+  } catch (err) {
+    console.error('Race frame failed', err);
+    stopLoop();
+    showScreen('title');
+  }
+}
+
+async function loadScores() {
+  els.scoresStatus.textContent = 'Loading…';
+  els.scoresStatus.className = 'status-msg';
+  els.listRaces.innerHTML = '';
+  els.listLaps.innerHTML = '';
+  try {
+    const data = await fetchScores();
+    if (!data.races?.length) {
+      els.listRaces.innerHTML = '<li>No race times yet</li>';
+    } else {
+      els.listRaces.innerHTML = data.races
+        .map(
+          (r) =>
+            `<li><strong>${escapeHtml(r.playerName)}</strong> — ${formatTime(r.totalMs)} <span>(lap ${formatTime(r.bestLapMs)})</span></li>`
+        )
+        .join('');
+    }
+    if (!data.laps?.length) {
+      els.listLaps.innerHTML = '<li>No lap records yet</li>';
+    } else {
+      els.listLaps.innerHTML = data.laps
+        .map(
+          (r) =>
+            `<li><strong>${escapeHtml(r.playerName)}</strong> — ${formatTime(r.lapMs)}</li>`
+        )
+        .join('');
+    }
+    els.scoresStatus.textContent = '';
+  } catch (err) {
+    els.scoresStatus.textContent = err.message || 'Failed to load scores';
+    els.scoresStatus.className = 'status-msg is-error';
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function onSubmitScore() {
+  if (!race || scoreSaved) return;
+  const playerName = els.playerName.value.trim() || 'RACER';
+  els.playerName.value = playerName;
+  els.btnSubmit.disabled = true;
+  els.finishStatus.textContent = 'Saving…';
+  els.finishStatus.className = 'status-msg';
+  try {
+    await submitScore({
+      playerName,
+      totalMs: Math.round(race.totalMs),
+      bestLapMs: Math.round(race.bestLapMs || race.currentLapMs),
+    });
+    scoreSaved = true;
+    els.finishStatus.textContent = 'Score saved';
+    els.finishStatus.className = 'status-msg is-ok';
+  } catch (err) {
+    els.btnSubmit.disabled = false;
+    els.finishStatus.textContent = err.message || 'Save failed';
+    els.finishStatus.className = 'status-msg is-error';
+  }
+}
+
+// Keep keyboard focus on the page after clicking Start (hidden buttons steal focus)
+els.canvas.setAttribute('tabindex', '0');
+els.canvas.addEventListener('click', () => els.canvas.focus());
+
+els.themeToggle.addEventListener('click', toggleTheme);
+els.btnStart.addEventListener('click', () => {
+  startRace();
+  requestAnimationFrame(() => els.canvas.focus());
+});
+els.btnScores.addEventListener('click', async () => {
+  showScreen('scores');
+  await loadScores();
+});
+els.btnScoresBack.addEventListener('click', () => showScreen('title'));
+els.btnSubmit.addEventListener('click', onSubmitScore);
+els.btnRaceAgain.addEventListener('click', () => startRace());
+els.btnFinishMenu.addEventListener('click', () => {
+  stopLoop();
+  showScreen('title');
+});
+
+els.playerName.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') onSubmitScore();
+});
+
+setThemeLabel();
+showScreen('title');
+
+// Low-frequency menu confirm (avoid competing with race loop)
+setInterval(() => {
+  if (activeScreen !== 'title' || raf || starting) return;
+  const input = sampleInput();
+  endInputFrame();
+  if (input.confirm) startRace();
+}, 100);

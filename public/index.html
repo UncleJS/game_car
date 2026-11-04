@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apex Drift</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('apex-drift-theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <span class="brand-mark">Apex Drift</span>
+      <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle theme">Light</button>
+    </header>
+
+    <main>
+      <section id="screen-title" class="screen screen-active">
+        <div class="hero">
+          <p class="eyebrow">Closed-circuit time attack</p>
+          <h1 class="logo">Apex Drift</h1>
+          <p class="tagline">Chase the apex. Beat the pack. Own the lap.</p>
+          <div class="cta-row">
+            <button type="button" id="btn-start" class="btn btn-primary">Start Race</button>
+            <button type="button" id="btn-scores" class="btn btn-ghost">High Scores</button>
+          </div>
+          <p class="controls-hint">Keyboard · Xbox controller</p>
+        </div>
+      </section>
+
+      <section id="screen-race" class="screen" hidden>
+        <div class="race-stage">
+          <canvas id="game-canvas" width="960" height="540" aria-label="Race view"></canvas>
+          <div id="hud" class="hud">
+            <div class="hud-block">
+              <span class="hud-label">Speed</span>
+              <span id="hud-speed" class="hud-value">0</span>
+            </div>
+            <div class="hud-block">
+              <span class="hud-label">Lap</span>
+              <span id="hud-lap" class="hud-value">1/3</span>
+            </div>
+            <div class="hud-block">
+              <span class="hud-label">Position</span>
+              <span id="hud-pos" class="hud-value">1st</span>
+            </div>
+            <div class="hud-block">
+              <span class="hud-label">Lap time</span>
+              <span id="hud-lap-time" class="hud-value">0:00.000</span>
+            </div>
+            <div class="hud-block">
+              <span class="hud-label">Best lap</span>
+              <span id="hud-best" class="hud-value">—</span>
+            </div>
+          </div>
+          <div id="countdown" class="countdown" hidden></div>
+          <div id="pause-overlay" class="overlay" hidden>
+            <p>Paused</p>
+            <p class="overlay-hint">Press Esc / Start to resume</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-finish" class="screen" hidden>
+        <div class="panel">
+          <h2>Race Complete</h2>
+          <p id="finish-summary" class="finish-summary"></p>
+          <label class="field">
+            <span>Driver name</span>
+            <input id="player-name" type="text" maxlength="24" placeholder="RACER" autocomplete="off" />
+          </label>
+          <p id="finish-status" class="status-msg" role="status"></p>
+          <div class="cta-row">
+            <button type="button" id="btn-submit" class="btn btn-primary">Save Score</button>
+            <button type="button" id="btn-race-again" class="btn btn-ghost">Race Again</button>
+            <button type="button" id="btn-finish-menu" class="btn btn-ghost">Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-scores" class="screen" hidden>
+        <div class="panel panel-wide">
+          <h2>High Scores</h2>
+          <div class="scores-grid">
+            <div>
+              <h3>Race times</h3>
+              <ol id="list-races" class="score-list"></ol>
+            </div>
+            <div>
+              <h3>Lap records</h3>
+              <ol id="list-laps" class="score-list"></ol>
+            </div>
+          </div>
+          <p id="scores-status" class="status-msg" role="status"></p>
+          <div class="cta-row">
+            <button type="button" id="btn-scores-back" class="btn btn-primary">Back</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
