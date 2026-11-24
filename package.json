@@ -2,6 +2,7 @@
   "name": "game-car",
   "version": "1.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Pseudo-3D car racing game with SQLite high scores",
   "main": "server/index.js",
   "scripts": {

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 UncleJS
+# Template: scripts/install.sh renders @NAME@ placeholders from scripts/common.sh.
+[Unit]
+Description=Apex Drift (game_car) pod
+
+[Pod]
+PodName=@POD@
+# Host port from the registered range 10150-10159 (plus PORT_OFFSET for job pods).
+# All interfaces, as before; the app listens on 8080 inside the pod.
+PublishPort=@WEB_HOST_PORT@:8080
+
+[Install]
+WantedBy=default.target

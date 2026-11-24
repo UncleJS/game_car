@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 UncleJS
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+PURGE=0
+REMOVE_QUADLETS=0
+for arg in "$@"; do
+  case "$arg" in
+    --purge) PURGE=1 ;;
+    --remove-quadlets) REMOVE_QUADLETS=1 ;;
+    -h|--help)
+      cat <<USAGE
+Usage: scripts/uninstall.sh [--purge] [--remove-quadlets]
+Stop the services and remove the pod, containers, built image, unused base
+image and leftover units. Volumes and Quadlet units are kept unless:
+  --purge            also remove the volume ${VOLUME} and its data
+  --remove-quadlets  also remove the units from ${QUADLET_DIR}
+USAGE
+      usage_common
+      exit 0 ;;
+    *) echo "Unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+
+echo "Stopping services ..."
+systemctl --user stop "$POD_SERVICE" "$APP_SERVICE" 2>/dev/null || true
+systemctl --user reset-failed "$POD_SERVICE" "$APP_SERVICE" "$VOLUME_SERVICE" 2>/dev/null || true
+
+echo "Removing containers and pod ..."
+podman rm -f --ignore "$APP_CONTAINER" >/dev/null
+podman pod rm -f --ignore "$POD" >/dev/null
+
+echo "Removing image ${IMAGE} ..."
+podman rmi -f --ignore "$IMAGE" >/dev/null
+podman image prune -f --filter "label=${LABEL}" >/dev/null || true
+
+if [[ -n "$JOB" ]]; then
+  echo "Kept shared base image ${BASE_IMAGE} (job instance)."
+elif podman image exists "$BASE_IMAGE"; then
+  if podman ps -a --format '{{.Image}}' | grep -qxF "$BASE_IMAGE"; then
+    echo "Kept base image ${BASE_IMAGE}: another container uses it."
+  else
+    podman rmi --ignore "$BASE_IMAGE" >/dev/null 2>&1 \
+      && echo "Removed base image ${BASE_IMAGE}" \
+      || echo "Kept base image ${BASE_IMAGE}: still in use by another image."
+  fi
+fi
+
+if (( PURGE )); then
+  # The volume service would recreate the volume; stop it first.
+  systemctl --user stop "$VOLUME_SERVICE" 2>/dev/null || true
+  podman volume rm -f --ignore "$VOLUME" >/dev/null
+  echo "Removed volume ${VOLUME}"
+else
+  echo "Kept volume ${VOLUME} (use --purge to remove it)."
+fi
+
+if (( REMOVE_QUADLETS )); then
+  for unit in "${UNIT_MAP[@]}"; do
+    rm -f -- "${QUADLET_DIR:?}/${unit:?}"
+  done
+  systemctl --user daemon-reload
+  systemctl --user reset-failed "$POD_SERVICE" "$APP_SERVICE" "$VOLUME_SERVICE" 2>/dev/null || true
+  echo "Removed Quadlet units from ${QUADLET_DIR}"
+else
+  echo "Kept Quadlet units in ${QUADLET_DIR} (use --remove-quadlets to remove them)."
+fi
+
+# Leftover check, filtered to this instance's names.
+left=()
+podman ps -a --format '{{.Names}}' | grep -qxF "$APP_CONTAINER" && left+=("container $APP_CONTAINER")
+podman pod exists "$POD" && left+=("pod $POD")
+podman image exists "$IMAGE" && left+=("image $IMAGE")
+if (( PURGE )); then
+  podman volume exists "$VOLUME" && left+=("volume $VOLUME")
+fi
+# The repo creates no networks or secrets; check anyway.
+podman network ls --format '{{.Name}}' | grep -xF -e "$POD" -e "${PREFIX}${SUFFIX}" >/dev/null && left+=("network")
+podman secret ls --format '{{.Name}}' | grep -E "^${PREFIX}.*${SUFFIX}$" >/dev/null && left+=("secret")
+if (( REMOVE_QUADLETS )); then
+  for unit in "${UNIT_MAP[@]}"; do
+    [[ -e "${QUADLET_DIR}/${unit}" ]] && left+=("unit ${unit}")
+  done
+fi
+
+if (( ${#left[@]} )); then
+  echo "Leftovers found:" >&2
+  printf '  %s\n' "${left[@]}" >&2
+  exit 1
+fi
+echo "Uninstall complete; no leftovers."

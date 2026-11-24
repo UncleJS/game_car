@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 UncleJS
+# Template: scripts/install.sh renders @NAME@ placeholders from scripts/common.sh.
+[Unit]
+Description=Apex Drift (game_car) SQLite scores volume
+
+[Volume]
+VolumeName=@VOLUME@
+Label=app=game-car
