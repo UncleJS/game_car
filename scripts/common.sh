@@ -23,7 +23,7 @@ fi
 SUFFIX="${JOB:+-$JOB}"
 
 # Registered host port range (00_repoMan registry). The main install (PORT_OFFSET=0)
-# publishes only ports inside it; job pods shift them by PORT_OFFSET (e.g. +1000).
+# publishes only ports inside it; job pods shift them by PORT_OFFSET.
 GAMECAR_PORT_RANGE=10150-10159
 WEB_HOST_PORT=10150
 WEB_HOST_PORT=$((WEB_HOST_PORT + PORT_OFFSET))
