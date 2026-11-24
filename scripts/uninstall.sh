@@ -56,7 +56,7 @@ fi
 if (( PURGE )); then
   # The volume service would recreate the volume; stop it first.
   systemctl --user stop "$VOLUME_SERVICE" 2>/dev/null || true
-  podman volume rm -f --ignore "$VOLUME" >/dev/null
+  if podman volume exists "$VOLUME"; then podman volume rm -f "$VOLUME" >/dev/null; fi
   echo "Removed volume ${VOLUME}"
 else
   echo "Kept volume ${VOLUME} (use --purge to remove it)."
