@@ -19,6 +19,13 @@ fi
 systemctl --user show-environment >/dev/null 2>&1 || {
   echo "no systemd user session (systemctl --user)" >&2; exit 1; }
 
+if [[ -n "$LEGACY_CONTAINER" ]] && podman container exists "$LEGACY_CONTAINER" \
+   && [[ -z "$(podman container inspect --format '{{.Pod}}' "$LEGACY_CONTAINER")" ]]; then
+  echo "Found container '${LEGACY_CONTAINER}' from the former pod-up.sh (host port 8080)." >&2
+  echo "Remove it first: podman rm -f ${LEGACY_CONTAINER} (the volume ${VOLUME} and its scores are kept)." >&2
+  exit 1
+fi
+
 "${REPO_ROOT}/scripts/build.sh"
 
 mkdir -p "$QUADLET_DIR"

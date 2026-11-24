@@ -16,13 +16,14 @@ if [[ -n "$JOB" && ! "$JOB" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
   echo "JOB must be lowercase letters, digits and dashes: '$JOB'" >&2
   exit 2
 fi
-if [[ ! "$PORT_OFFSET" =~ ^[0-9]+$ ]]; then
-  echo "PORT_OFFSET must be a non-negative integer: '$PORT_OFFSET'" >&2
+if [[ ! "$PORT_OFFSET" =~ ^(0|[1-9][0-9]*)$ ]]; then
+  echo "PORT_OFFSET must be a non-negative integer without leading zeros: '$PORT_OFFSET'" >&2
   exit 2
 fi
 SUFFIX="${JOB:+-$JOB}"
 
-# Registered host port range (00_repoMan registry). All host ports stay inside it.
+# Registered host port range (00_repoMan registry). The main install (PORT_OFFSET=0)
+# publishes only ports inside it; job pods shift them by PORT_OFFSET (e.g. +1000).
 GAMECAR_PORT_RANGE=10150-10159
 WEB_HOST_PORT=10150
 WEB_HOST_PORT=$((WEB_HOST_PORT + PORT_OFFSET))
@@ -42,6 +43,9 @@ VOLUME_SERVICE="${PREFIX}-data${SUFFIX}-volume.service"
 IMAGE="localhost/${PREFIX}${SUFFIX}:latest"
 BASE_IMAGE="docker.io/library/node:22-bookworm-slim"
 LABEL="app=game-car"
+INSTANCE_LABEL="game-car.instance=${POD}"   # per instance, so a job uninstall prunes only its own images
+# Container started by the former scripts/pod-up.sh (main install only).
+if [[ -z "$JOB" ]]; then LEGACY_CONTAINER="game-car"; else LEGACY_CONTAINER=""; fi
 
 QUADLET_SRC="${REPO_ROOT}/quadlet"
 QUADLET_DIR="${HOME}/.config/containers/systemd"

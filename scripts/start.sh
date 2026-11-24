@@ -12,4 +12,13 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
 fi
 
 systemctl --user start "$POD_SERVICE"
+for _ in $(seq 1 20); do
+  systemctl --user is-active --quiet "$APP_SERVICE" && break
+  sleep 0.5
+done
+if ! systemctl --user is-active --quiet "$APP_SERVICE"; then
+  echo "${APP_SERVICE} is not active; see: journalctl --user -u ${APP_SERVICE}" >&2
+  echo "(Image missing? Run ${JOB:+JOB=$JOB PORT_OFFSET=$PORT_OFFSET }scripts/install.sh)" >&2
+  exit 1
+fi
 echo "Apex Drift is up at ${URL}"

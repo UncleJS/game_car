@@ -30,11 +30,16 @@ systemctl --user reset-failed "$POD_SERVICE" "$APP_SERVICE" "$VOLUME_SERVICE" 2>
 
 echo "Removing containers and pod ..."
 podman rm -f --ignore "$APP_CONTAINER" >/dev/null
+if [[ -n "$LEGACY_CONTAINER" ]] && podman container exists "$LEGACY_CONTAINER" \
+   && [[ -z "$(podman container inspect --format '{{.Pod}}' "$LEGACY_CONTAINER")" ]]; then
+  podman rm -f "$LEGACY_CONTAINER" >/dev/null
+  echo "Removed container ${LEGACY_CONTAINER} from the former pod-up.sh"
+fi
 podman pod rm -f --ignore "$POD" >/dev/null
 
 echo "Removing image ${IMAGE} ..."
 podman rmi -f --ignore "$IMAGE" >/dev/null
-podman image prune -f --filter "label=${LABEL}" >/dev/null || true
+podman image prune -f --filter "label=${INSTANCE_LABEL}" >/dev/null || true
 
 if [[ -n "$JOB" ]]; then
   echo "Kept shared base image ${BASE_IMAGE} (job instance)."
@@ -73,6 +78,11 @@ left=()
 podman ps -a --format '{{.Names}}' | grep -qxF "$APP_CONTAINER" && left+=("container $APP_CONTAINER")
 podman pod exists "$POD" && left+=("pod $POD")
 podman image exists "$IMAGE" && left+=("image $IMAGE")
+[[ -n "$(podman images -q --filter "label=${INSTANCE_LABEL}")" ]] && left+=("images labelled ${INSTANCE_LABEL}")
+if [[ -n "$LEGACY_CONTAINER" ]] && podman container exists "$LEGACY_CONTAINER" \
+   && [[ -z "$(podman container inspect --format '{{.Pod}}' "$LEGACY_CONTAINER")" ]]; then
+  left+=("container $LEGACY_CONTAINER")
+fi
 if (( PURGE )); then
   podman volume exists "$VOLUME" && left+=("volume $VOLUME")
 fi

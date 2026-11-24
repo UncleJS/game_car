@@ -13,4 +13,4 @@ fi
 
 cd "$REPO_ROOT"
 echo "Building ${IMAGE} ..."
-podman build --label "$LABEL" -t "$IMAGE" -f Containerfile .
+podman build --label "$LABEL" --label "$INSTANCE_LABEL" -t "$IMAGE" -f Containerfile .
