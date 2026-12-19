@@ -1,4 +1,8 @@
 <!DOCTYPE html>
+<!--
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Copyright (C) 2026 UncleJS
+-->
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
@@ -20,7 +24,7 @@
   <div id="app">
     <header class="topbar">
       <span class="brand-mark">Apex Drift</span>
-      <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle theme">Light</button>
+      <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to light theme">Light</button>
     </header>
 
     <main>
@@ -72,8 +76,8 @@
               <span id="hud-best" class="hud-value">—</span>
             </div>
           </div>
-          <div id="countdown" class="countdown" hidden></div>
-          <div id="pause-overlay" class="overlay" hidden>
+          <div id="countdown" class="countdown" aria-live="polite" hidden></div>
+          <div id="pause-overlay" class="overlay" aria-live="polite" hidden>
             <p>Paused</p>
             <p class="overlay-hint">Press Esc / Start to resume</p>
           </div>
@@ -117,6 +121,10 @@
         </div>
       </section>
     </main>
+
+    <footer class="site-footer">
+      © 2026 UncleJS — Licensed under <a href="https://www.gnu.org/licenses/agpl-3.0.txt">AGPL-3.0-or-later</a>
+    </footer>
   </div>
   <script type="module" src="/js/main.js"></script>
 </body>

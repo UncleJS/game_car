@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 UncleJS
+
 export async function fetchScores() {
   const res = await fetch('/api/scores');
   if (!res.ok) {

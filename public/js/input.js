@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 UncleJS
+
 const DEADZONE = 0.18;
 const EDGE_COOLDOWN_MS = 450;
 
@@ -14,16 +17,45 @@ function applyDeadzone(value) {
   return Math.abs(value) < DEADZONE ? 0 : value;
 }
 
+let raceActive = false;
+
+/** Tell input whether the race screen is active (controls preventDefault). */
+export function setRaceActive(active) {
+  raceActive = Boolean(active);
+}
+
+function isTextEntry(target) {
+  if (!target || !target.tagName) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function isFormControl(target) {
+  return isTextEntry(target) || (target && target.tagName === 'BUTTON');
+}
+
+const PREVENT_CODES = new Set([
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyP', 'Escape',
+]);
+
 function onKeyDown(e) {
-  if (e.repeat) return;
+  // Repeats still (re)register a held key: resetInput() may have cleared it on
+  // blur or a screen change while the key stayed down.
   keys.add(e.code);
   // Also track by key for layouts where code differs
   if (e.key) keys.add(`key:${e.key.toLowerCase()}`);
-  pressedOnce.add(e.code);
+  if (e.repeat) {
+    if (raceActive && !isTextEntry(e.target) && PREVENT_CODES.has(e.code)) e.preventDefault();
+    return;
+  }
+  // One-shot game actions never come from typing in a field, nor from a focused
+  // button outside the race (the button's own click handles Enter/Space).
+  const fromControl = isTextEntry(e.target) || (!raceActive && isFormControl(e.target));
+  if (!fromControl) pressedOnce.add(e.code);
   if (
-    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) ||
-    e.code === 'KeyP' ||
-    e.code === 'Escape'
+    raceActive &&
+    !isTextEntry(e.target) &&
+    PREVENT_CODES.has(e.code)
   ) {
     e.preventDefault();
   }
@@ -34,8 +66,18 @@ function onKeyUp(e) {
   if (e.key) keys.delete(`key:${e.key.toLowerCase()}`);
 }
 
+/** Drop held keys and pending one-shot presses (screen change, blur, tab hidden). */
+export function resetInput() {
+  keys.clear();
+  pressedOnce.clear();
+}
+
 window.addEventListener('keydown', onKeyDown, true);
 window.addEventListener('keyup', onKeyUp, true);
+window.addEventListener('blur', resetInput);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) resetInput();
+});
 
 function keyHeld(code) {
   return keys.has(code);

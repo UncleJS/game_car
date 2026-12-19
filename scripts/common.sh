@@ -41,7 +41,9 @@ VOLUME="game_car_data${SUFFIX}"
 VOLUME_UNIT="${PREFIX}-data${SUFFIX}.volume"
 VOLUME_SERVICE="${PREFIX}-data${SUFFIX}-volume.service"
 IMAGE="localhost/${PREFIX}${SUFFIX}:latest"
-BASE_IMAGE="docker.io/library/node:22-bookworm-slim"
+BASE_IMAGE="docker.io/library/node:26-trixie-slim"
+# Base images used by earlier versions; uninstall removes them too when unused.
+LEGACY_BASE_IMAGES=("docker.io/library/node:22-bookworm-slim")
 LABEL="app=game-car"
 INSTANCE_LABEL="game-car.instance=${POD}"   # per instance, so a job uninstall prunes only its own images
 # Container started by the former scripts/pod-up.sh (main install only).

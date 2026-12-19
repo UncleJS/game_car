@@ -1,7 +1,7 @@
 # Apex Drift
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
-[![Node.js 22](https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&logoColor=white)](Containerfile)
+[![Node.js 26](https://img.shields.io/badge/Node.js-26-339933?logo=nodedotjs&logoColor=white)](Containerfile)
 [![Podman](https://img.shields.io/badge/Podman-Quadlet-892CA0?logo=podman&logoColor=white)](quadlet/)
 [![SQLite](https://img.shields.io/badge/SQLite-better--sqlite3-003B57?logo=sqlite&logoColor=white)](server/db.js)
 
@@ -60,7 +60,7 @@ Every script supports `-h`/`--help` and works from any directory. Shared names a
 | `start.sh` | Starts `game-car-pod.service` and prints the URL. |
 | `stop.sh` | Stops `game-car-pod.service`. |
 | `restart.sh` | Runs `stop.sh`, then `start.sh`. |
-| `uninstall.sh [--purge] [--remove-quadlets]` | Stops the services, removes the pod, container, built image and the unused `node:22-bookworm-slim` base image, and resets failed units. Keeps the volume and the Quadlet units unless `--purge` / `--remove-quadlets` is given. Ends with a leftover check that exits non-zero if anything remains. |
+| `uninstall.sh [--purge] [--remove-quadlets]` | Stops the services, removes the pod, container, built image and the unused `node:26-trixie-slim` base image, and resets failed units. Keeps the volume and the Quadlet units unless `--purge` / `--remove-quadlets` is given. Ends with a leftover check that exits non-zero if anything remains. |
 
 Units (Quadlet templates in `quadlet/`, placeholders filled from `scripts/common.sh`):
 
@@ -90,9 +90,13 @@ After a code change: `scripts/build.sh && scripts/restart.sh`.
 
 ## Stack
 
-- Canvas 2D pseudo-3D client (`public/`)
-- Node.js + Express + `better-sqlite3` (`server/`)
-- Single container image in one pod; SQLite file at `/app/data/scores.db` on the named volume
+- Canvas 2D pseudo-3D client (`public/`), with a license footer in the web UI
+- Node.js 26 LTS + Express 5 + `better-sqlite3` 13 (`server/`)
+- Single container image in one pod, built from `node:26-trixie-slim` with a multi-stage `Containerfile` and `npm ci` against the committed `package-lock.json`
+- SQLite file at `/app/data/scores.db` on the named volume `game_car_data`
+- Hardened container: read-only root filesystem, all capabilities dropped, `no-new-privileges`; it stops gracefully on SIGTERM
+
+SQLite is used instead of MariaDB on purpose: there is a single container, the scores table is small, and no database server is needed.
 
 [↑ Back to TOC](#table-of-contents)
 
@@ -100,6 +104,13 @@ After a code change: `scripts/build.sh && scripts/restart.sh`.
 
 - `GET /api/scores`: top 10 race times and lap records
 - `POST /api/scores`: `{ "playerName", "totalMs", "bestLapMs" }`
+
+Behavior:
+
+- `createdAt` values are UTC ISO 8601 with `Z` (e.g. `2026-12-19T16:05:09Z`). The database columns are named `created_UTC`; existing databases are migrated automatically on startup.
+- `POST /api/scores` is rate-limited to 10 requests per minute per IP (`429` with a `Retry-After` header).
+- Malformed JSON returns `400` as JSON; unknown `/api` paths return `404` as JSON.
+- Trust model: scores are client-reported and not verified, which is acceptable for a hobby game.
 
 [↑ Back to TOC](#table-of-contents)
 

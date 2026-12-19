@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 UncleJS
+
 import { ROAD, findSegment } from './track.js';
 import { PLAYER } from './car.js';
 
@@ -18,6 +21,7 @@ export function createOpponents(trackLength) {
       color: AI_COLORS[0],
       steer: 0,
       percent: 0,
+      hitCooldown: 0,
     },
     {
       id: 'ai-1',
@@ -30,6 +34,7 @@ export function createOpponents(trackLength) {
       color: AI_COLORS[1],
       steer: 0,
       percent: 0,
+      hitCooldown: 0,
     },
     {
       id: 'ai-2',
@@ -42,6 +47,7 @@ export function createOpponents(trackLength) {
       color: AI_COLORS[2],
       steer: 0,
       percent: 0,
+      hitCooldown: 0,
     },
   ].map((car) => {
     car.z = car.z % trackLength;
@@ -133,13 +139,23 @@ export function overlap(x1, w1, x2, w2, percent = 1) {
   return Math.abs(x1 - x2) < half;
 }
 
-export function resolvePlayerCollisions(player, cars, trackLength) {
+const HIT_COOLDOWN_S = 0.3;
+
+export function resolvePlayerCollisions(player, cars, trackLength, dt = 0) {
   for (const car of cars) {
+    if (car.hitCooldown > 0) car.hitCooldown = Math.max(0, car.hitCooldown - dt);
+
     let dz = car.z - player.z;
     while (dz > trackLength / 2) dz -= trackLength;
     while (dz < -trackLength / 2) dz += trackLength;
 
-    if (Math.abs(dz) < ROAD.segmentLength * 0.9 && overlap(player.x, 0.3, car.x, 0.3, 0.9)) {
+    // Only a car just ahead of the player counts as a hit; a car behind must not slow the player
+    if (
+      dz > 0 &&
+      dz < ROAD.segmentLength * 0.9 &&
+      !(car.hitCooldown > 0) &&
+      overlap(player.x, 0.3, car.x, 0.3, 0.9)
+    ) {
       if (player.speed > car.speed) {
         player.speed *= 0.82;
         car.speed = Math.min(PLAYER.maxSpeed * 0.9, car.speed + PLAYER.maxSpeed * 0.05);
@@ -147,6 +163,7 @@ export function resolvePlayerCollisions(player, cars, trackLength) {
         player.speed = Math.min(player.speed + PLAYER.maxSpeed * 0.04, car.speed * 0.95);
       }
       player.x += player.x >= car.x ? 0.06 : -0.06;
+      car.hitCooldown = HIT_COOLDOWN_S;
     }
   }
 }

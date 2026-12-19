@@ -41,16 +41,27 @@ echo "Removing image ${IMAGE} ..."
 podman rmi -f --ignore "$IMAGE" >/dev/null
 podman image prune -f --filter "label=${INSTANCE_LABEL}" >/dev/null || true
 
+# Dangling intermediate layers (the unnamed build stage carries label ${LABEL}).
+# No global `podman builder prune`: it would wipe other repos' build cache too.
+podman image prune -f --filter "label=${LABEL}" >/dev/null 2>&1 || true
+
+remove_base_image() {
+  local img="$1"
+  podman image exists "$img" || return 0
+  if podman ps -a --format '{{.Image}}' | grep -qxF "$img"; then
+    echo "Kept base image ${img}: another container uses it."
+  else
+    podman rmi --ignore "$img" >/dev/null 2>&1 \
+      && echo "Removed base image ${img}" \
+      || echo "Kept base image ${img}: still in use by another image."
+  fi
+}
+
 if [[ -n "$JOB" ]]; then
   echo "Kept shared base image ${BASE_IMAGE} (job instance)."
-elif podman image exists "$BASE_IMAGE"; then
-  if podman ps -a --format '{{.Image}}' | grep -qxF "$BASE_IMAGE"; then
-    echo "Kept base image ${BASE_IMAGE}: another container uses it."
-  else
-    podman rmi --ignore "$BASE_IMAGE" >/dev/null 2>&1 \
-      && echo "Removed base image ${BASE_IMAGE}" \
-      || echo "Kept base image ${BASE_IMAGE}: still in use by another image."
-  fi
+else
+  remove_base_image "$BASE_IMAGE"
+  for img in "${LEGACY_BASE_IMAGES[@]}"; do remove_base_image "$img"; done
 fi
 
 if (( PURGE )); then
@@ -86,9 +97,11 @@ fi
 if (( PURGE )); then
   podman volume exists "$VOLUME" && left+=("volume $VOLUME")
 fi
-# The repo creates no networks or secrets; check anyway.
+# The repo creates no networks or secrets; check by name and by label anyway.
 podman network ls --format '{{.Name}}' | grep -xF -e "$POD" -e "${PREFIX}${SUFFIX}" >/dev/null && left+=("network")
+[[ -n "$(podman network ls -q --filter "label=${LABEL}")" ]] && left+=("networks labelled ${LABEL}")
 podman secret ls --format '{{.Name}}' | grep -E "^${PREFIX}.*${SUFFIX}$" >/dev/null && left+=("secret")
+[[ -n "$(podman secret ls -q --filter "label=${LABEL}" 2>/dev/null)" ]] && left+=("secrets labelled ${LABEL}")
 if (( REMOVE_QUADLETS )); then
   for unit in "${UNIT_MAP[@]}"; do
     [[ -e "${QUADLET_DIR}/${unit}" ]] && left+=("unit ${unit}")

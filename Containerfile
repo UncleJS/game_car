@@ -1,18 +1,29 @@
-FROM docker.io/library/node:22-bookworm-slim
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 UncleJS
+
+# ---- build stage: install production dependencies (compiles better-sqlite3 if no prebuild) ----
+FROM docker.io/library/node:26-trixie-slim AS build
+LABEL app=game-car
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
-COPY package.json package-lock.json* ./
-RUN npm install --omit=dev
+# ---- runtime stage ----
+FROM docker.io/library/node:26-trixie-slim
 
-COPY server ./server
-COPY public ./public
+WORKDIR /app
 
-RUN mkdir -p /app/data && chown -R node:node /app
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --chown=node:node package.json ./
+COPY --chown=node:node server ./server
+COPY --chown=node:node public ./public
+
+RUN mkdir -p /app/data && chown node:node /app/data
 
 ENV NODE_ENV=production
 ENV PORT=8080

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * Copyright (C) 2026 UncleJS */
+
 :root,
 [data-theme="dark"] {
   --bg0: #0b1118;
@@ -427,4 +430,21 @@ main {
   .panel {
     padding: 1.25rem;
   }
+}
+
+.site-footer {
+  padding: 0.6rem 1.25rem;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.site-footer a {
+  color: var(--muted);
+  text-decoration: underline;
+}
+
+.site-footer a:hover {
+  color: var(--accent);
 }

@@ -12,9 +12,15 @@ Volume=@VOLUME_UNIT@:/app/data:Z
 Label=app=game-car
 HealthCmd=node -e "fetch('http://127.0.0.1:8080/api/scores').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 HealthInterval=30s
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+Tmpfs=/tmp
+StopTimeout=10
 
 [Service]
 Restart=on-failure
+TimeoutStopSec=15
 
 [Install]
 WantedBy=default.target

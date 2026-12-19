@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 UncleJS
+
 import { ROAD, projectSegment, findSegment, COLORS } from './track.js';
 
 const DRAW_DISTANCE = 160;
@@ -5,6 +8,22 @@ const CAMERA_HEIGHT = 1000;
 const CAMERA_DEPTH = 0.84;
 const MIN_DRAW_Z = 20; // below this, projected width explodes and can hang the tab
 const MAX_SCALE = 2.5;
+
+/** Logical drawing size; the backing store may be scaled by devicePixelRatio. */
+export const VIEW = { width: 960, height: 540 };
+
+let viewHeight = VIEW.height;
+let skyCache = null;
+
+function skyGradient(ctx, height) {
+  if (!skyCache || skyCache.ctx !== ctx || skyCache.height !== height) {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, COLORS.sky.top);
+    grad.addColorStop(1, COLORS.sky.bottom);
+    skyCache = { ctx, height, grad };
+  }
+  return skyCache.grad;
+}
 
 function rumbleWidth(projectedRoadWidth, lanes) {
   return projectedRoadWidth / Math.max(6, 2 * lanes);
@@ -72,8 +91,8 @@ function drawRoadSegment(ctx, width, lanes, x1, y1, w1, x2, y2, w2, color) {
   }
 }
 
-function heightOf(ctx) {
-  return ctx.canvas.height || 540;
+function heightOf() {
+  return viewHeight;
 }
 
 function heightPad(h) {
@@ -217,10 +236,8 @@ export function renderWorld(ctx, state) {
   // Camera at player depth (classic OutRun); car sprite is overlaid separately
   const cameraZ = player.z;
 
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, COLORS.sky.top);
-  sky.addColorStop(1, COLORS.sky.bottom);
-  ctx.fillStyle = sky;
+  viewHeight = height || VIEW.height;
+  ctx.fillStyle = skyGradient(ctx, height);
   ctx.fillRect(0, 0, width, height);
 
   ctx.fillStyle = 'rgba(8, 14, 22, 0.4)';
@@ -233,11 +250,14 @@ export function renderWorld(ctx, state) {
   ctx.lineTo(0, height);
   ctx.fill();
 
+  // Only segments projected this frame have fresh screen coordinates
+  const projectedCount = Math.min(DRAW_DISTANCE, segments.length);
+
   let maxY = height;
   let x = 0;
   let dx = -(baseSegment.curve * basePercent);
 
-  for (let n = 0; n < DRAW_DISTANCE; n++) {
+  for (let n = 0; n < projectedCount; n++) {
     const idx = (baseSegment.index + n) % segments.length;
     const seg = segments[idx];
     const looped = idx < baseSegment.index;
@@ -274,7 +294,7 @@ export function renderWorld(ctx, state) {
     maxY = seg.p2.screen.y;
   }
 
-  for (let n = DRAW_DISTANCE - 1; n > 0; n--) {
+  for (let n = projectedCount - 1; n > 0; n--) {
     const seg = segments[(baseSegment.index + n) % segments.length];
     if (!seg.p1.camera || seg.p1.camera.z <= MIN_DRAW_Z) continue;
 
@@ -292,13 +312,15 @@ export function renderWorld(ctx, state) {
   }
 
   // Draw AI cars farthest→nearest
-  const maxCarDz = DRAW_DISTANCE * ROAD.segmentLength;
   const carsToDraw = [];
   for (const car of cars) {
     let dz = car.z - player.z;
     while (dz < 0) dz += trackLength;
     while (dz >= trackLength) dz -= trackLength;
-    if (dz < MIN_DRAW_Z || dz > maxCarDz) continue;
+    if (dz < MIN_DRAW_Z) continue;
+    const segOffset =
+      (findSegment(segments, car.z).index - baseSegment.index + segments.length) % segments.length;
+    if (segOffset >= projectedCount) continue;
     carsToDraw.push({ car, dz });
   }
   carsToDraw.sort((a, b) => b.dz - a.dz);
@@ -326,7 +348,7 @@ export function renderWorld(ctx, state) {
   }
 
   // Gantry above the road/cars so it reads as a bridge over the start/finish
-  for (let n = DRAW_DISTANCE - 1; n > 0; n--) {
+  for (let n = projectedCount - 1; n > 0; n--) {
     const seg = segments[(baseSegment.index + n) % segments.length];
     if (!seg.p1?.camera || seg.p1.camera.z <= MIN_DRAW_Z) continue;
     if (!seg.sprites.some((s) => s.source === 'bridge')) continue;
